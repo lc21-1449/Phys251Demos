@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phys 251 Lecture 38: Transmission Line Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Custom range slider styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #2563eb;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3 sm:px-6 shadow-sm sticky top-0 z-20">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="bg-blue-100 text-blue-800 text-xs font-semibold px-2.5 py-0.5 rounded-full">Phys 251 &middot; Lecture 38</span>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900">Transmission Line Wave &amp; Reflection Simulator</h1>
+                </div>
+                <p id="subtitle-mode" class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                    Continuum Limit (<span class="mono text-slate-700">&Delta;x &rarr; 0</span>) &middot; Dispersionless Wave Equation <span class="mono text-slate-700">c = 1/&radic;(&Delta;C/&Delta;x &middot; &Delta;L/&Delta;x)</span>
+                </p>
+            </div>
+            
+            <!-- Model & Boundary Condition Toggles -->
+            <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                    <button id="btn-continuum" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm" title="Exact dispersionless continuum wave equation (Page 5)">
+                        Continuum (<span class="mono">&Delta;x&rarr;0</span>)
+                    </button>
+                    <button id="btn-lumped" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900" title="Finite 45-cell lumped LC ladder solved via RK4 (shows physical Bragg ringing)">
+                        Discrete LC Ladder
+                    </button>
+                </div>
+
+                <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                    <button id="btn-open" class="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm">
+                        Open Circuit (<span class="mono">I<sub>end</sub> = 0</span>)
+                    </button>
+                    <button id="btn-closed" class="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900">
+                        Closed Circuit (<span class="mono">V<sub>end</sub> = 0</span>)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 space-y-5">
+
+        <!-- Top Controls & Lecture Snapshot Presets -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                
+                <!-- Playback Controls -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-play" class="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm shadow-sm transition-colors">
+                        <svg id="icon-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+                        <svg id="icon-pause" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/></svg>
+                        <span id="txt-play">Play</span>
+                    </button>
+
+                    <button id="btn-step" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-2 rounded-xl text-sm transition-colors" title="Advance one small time step">
+                        Step +
+                    </button>
+
+                    <button id="btn-reset" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-2 rounded-xl text-sm transition-colors">
+                        Reset
+                    </button>
+
+                    <div class="h-6 w-px bg-slate-200 mx-1 hidden sm:block"></div>
+
+                    <!-- Time Readout -->
+                    <div class="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl flex items-center gap-2">
+                        <span class="text-xs font-medium text-slate-500">Time:</span>
+                        <span id="time-display" class="mono text-sm font-bold text-slate-800">t = -0.15 T</span>
+                    </div>
+                </div>
+
+                <!-- Lecture Page 5 Snapshot Presets -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 mr-1">Page 5 Snapshots:</span>
+                    <button data-preset="t0" class="preset-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-all">
+                        t &lt; 0 (Switch Open)
+                    </button>
+                    <button data-preset="t1" class="preset-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-all">
+                        t<sub>1</sub> &gt; 0 (Wave Advancing)
+                    </button>
+                    <button data-preset="t2" class="preset-btn px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-all">
+                        t<sub>2</sub> (After Reflection)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Continuous Time Scrubber -->
+            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center gap-3">
+                <span class="text-xs font-medium text-slate-500 whitespace-nowrap">Scrub Timeline:</span>
+                <input id="time-scrubber" type="range" min="-0.15" max="1.85" step="0.005" value="-0.15" class="w-full">
+                <span class="text-xs text-slate-400 whitespace-nowrap hidden sm:inline">(T = d / c transit time)</span>
+            </div>
+        </section>
+
+        <!-- Visualization Grid -->
+        <div class="grid grid-cols-1 gap-5">
+            
+            <!-- Panel 1: Lumped-Element LC Circuit Schematic (Page 2 & 3) -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-800">1. Lumped-Element Transmission Line Model (Pages 2&ndash;3)</h2>
+                        <p class="text-xs text-slate-500">Distributed inductors (&Delta;L) and capacitors (&Delta;C) carry the electromagnetic step wave at speed c.</p>
+                    </div>
+                    <div class="flex items-center gap-4 text-xs">
+                        <span class="flex items-center gap-1.5 font-medium text-slate-600">
+                            <span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span> Capacitor Voltage (V<sub>i</sub>)
+                        </span>
+                        <span class="flex items-center gap-1.5 font-medium text-slate-600">
+                            <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Inductor Current (I<sub>i</sub>)
+                        </span>
+                    </div>
+                </div>
+                <div id="schematic-wrapper" class="w-full h-44 sm:h-52 relative rounded-xl overflow-hidden bg-slate-50 border border-slate-200/80">
+                    <canvas id="schematic-canvas" class="w-full h-full block"></canvas>
+                </div>
+            </div>
+
+            <!-- Panel 2: Page 5 Wavefront & Charge Density Snapshot Plot -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-800">2. Spatial Profiles V(x) &amp; I(x) + Top Wire Charge Density (Page 5)</h2>
+                        <p id="status-caption" class="text-xs font-medium text-blue-700 mt-0.5">
+                            t &lt; 0: Switch is open. V = 0 and I = 0 everywhere along the transmission line.
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-4 text-xs">
+                        <span class="flex items-center gap-1.5 font-bold text-rose-600">
+                            <span class="w-4 h-0.5 bg-rose-600 inline-block"></span> Voltage V(x) / &Escr;
+                        </span>
+                        <span class="flex items-center gap-1.5 font-bold text-emerald-600">
+                            <span class="w-4 h-0.5 bg-emerald-600 inline-block"></span> Current I(x) / (&Escr;/Z<sub>0</sub>)
+                        </span>
+                        <span class="flex items-center gap-1.5 font-bold text-emerald-700">
+                            <span class="mono text-sm leading-none">+</span> Surface Charge (&sigma; &prop; V)
+                        </span>
+                    </div>
+                </div>
+                <div id="plot-wrapper" class="w-full h-72 sm:h-80 relative rounded-xl overflow-hidden bg-white border border-slate-200">
+                    <canvas id="plot-canvas" class="w-full h-full block"></canvas>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Physics Notes Footer Card -->
+        <section class="bg-slate-900 text-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
+                <div class="bg-slate-800/70 p-3.5 rounded-xl border border-slate-700/70">
+                    <h3 class="font-bold text-white mb-1">Before Reflection (0 &lt; t &lt; T)</h3>
+                    <p class="text-slate-300 leading-relaxed">
+                        Current <span class="mono text-emerald-400">I = &radic;(&Delta;C/&Delta;L) &Escr;</span> flows out of the battery <strong>regardless of whether the far end is open or closed</strong>, charging each infinitesimal capacitor <span class="mono">&Delta;C</span> to voltage <span class="mono">V = &Escr;</span> as the wavefront advances at speed <span class="mono">c</span>.
+                    </p>
+                </div>
+                <div class="bg-slate-800/70 p-3.5 rounded-xl border border-slate-700/70">
+                    <h3 class="font-bold text-rose-300 mb-1">Open Circuit Endpoint (I<sub>end</sub> = 0)</h3>
+                    <p class="text-slate-300 leading-relaxed">
+                        Current cannot flow past the open end. A reflected wave travels back toward the battery at speed <span class="mono">c</span>, bringing <span class="mono text-emerald-400">I &rarr; 0</span> behind it while doubling the voltage to <span class="mono text-rose-400">V = 2&Escr;</span> and piling up positive charge (<span class="mono">+ + +</span>).
+                    </p>
+                </div>
+                <div class="bg-slate-800/70 p-3.5 rounded-xl border border-slate-700/70">
+                    <h3 class="font-bold text-emerald-300 mb-1">Closed Circuit Endpoint (V<sub>end</sub> = 0)</h3>
+                    <p class="text-slate-300 leading-relaxed">
+                        The short forces potential difference <span class="mono text-rose-400">V = 0</span> at <span class="mono">x = d</span>. The reflected wave discharges the line (<span class="mono">V &rarr; 0</span>) and doubles the current to <span class="mono text-emerald-400">I = 2&radic;(&Delta;C/&Delta;L) &Escr;</span> as it returns to the battery.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        /**
+         * Phys 251 Lecture 38: Transmission Line FDTD Simulation
+         *
+         * Governing coupled equations (Page 3):
+         *   -dI/dx = (dC/dx) * dV/dt
+         *    dV/dx = -(dL/dx) * dI/dt
+         *
+         * Normalized units:
+         *   Length of line d = 1.0
+         *   Wave speed c = 1.0  => One-way transit time T = d / c = 1.0
+         *   Characteristic impedance Z0 = sqrt(dL/dC) = 1.0
+         *   Battery EMF E = 1.0
+         */
+
+        // Simulation grid parameters
+        const N_CONT = 301;             // Continuum PDE grid nodes
+        const N_LUMP = 46;              // Discrete lumped LC ladder nodes (45 LC cells)
+        let N = N_CONT;
+        let dx = 1.0 / (N - 1);
+        let dt = dx;
+
+        // Staggered grid state arrays:
+        // V[i] at integer nodes x_i = i * dx (i = 0 .. N-1)
+        // I[i] at half-integer midpoints x_{i+1/2} = (i + 0.5) * dx (i = 0 .. N-2)
+        let V = new Float64Array(N);
+        let I = new Float64Array(N - 1);
+
+        // Simulation control state
+        let simTime = -0.15;            // Current simulation time in units of T = d/c
+        let boundaryMode = 'open';      // 'open' (I_end = 0) or 'closed' (V_end = 0)
+        let physicsModel = 'continuum'; // 'continuum' (non-dispersive PDE) or 'lumped' (discrete LC ladder ODEs)
+        let isPlaying = false;
+        let lastFrameTimestamp = null;
+
+        // DOM references
+        const schematicCanvas = document.getElementById('schematic-canvas');
+        const plotCanvas = document.getElementById('plot-canvas');
+        const schematicWrapper = document.getElementById('schematic-wrapper');
+        const plotWrapper = document.getElementById('plot-wrapper');
+        const subtitleMode = document.getElementById('subtitle-mode');
+        const timeDisplay = document.getElementById('time-display');
+        const timeScrubber = document.getElementById('time-scrubber');
+        const statusCaption = document.getElementById('status-caption');
+        const btnPlay = document.getElementById('btn-play');
+        const btnStep = document.getElementById('btn-step');
+        const btnReset = document.getElementById('btn-reset');
+        const txtPlay = document.getElementById('txt-play');
+        const iconPlay = document.getElementById('icon-play');
+        const iconPause = document.getElementById('icon-pause');
+        const btnContinuum = document.getElementById('btn-continuum');
+        const btnLumped = document.getElementById('btn-lumped');
+        const btnOpen = document.getElementById('btn-open');
+        const btnClosed = document.getElementById('btn-closed');
+
+        /**
+         * Source voltage E(t): smooth 2-cell turn-on at t = 0
+         */
+        function getSourceVoltage(t) {
+            if (t <= 0) return 0.0;
+            const riseTime = physicsModel === 'continuum' ? 3.0 * dx : 0.04;
+            return t < riseTime ? 0.5 * (1 - Math.cos(Math.PI * t / riseTime)) : 1.0;
+        }
+
+        /**
+         * Advance the dispersionless continuum wave equation via 1D FDTD magic time step (S = 1.0)
+         */
+        function stepContinuumFDTD(tCurrent) {
+            const vSource = getSourceVoltage(tCurrent);
+            V[0] = vSource;
+            if (boundaryMode === 'closed') {
+                V[N - 1] = 0.0;
+            }
+
+            for (let i = 0; i < N - 1; i++) {
+                I[i] += (V[i] - V[i + 1]);
+            }
+            for (let i = 1; i < N - 1; i++) {
+                V[i] += (I[i - 1] - I[i]);
+            }
+            if (boundaryMode === 'open') {
+                V[N - 1] += 2.0 * (I[N - 2] - 0.0);
+            }
+        }
+
+        /**
+         * Compute time derivatives (dV/dt, dI/dt) for the finite N-cell lumped LC ladder ODEs
+         */
+        function computeLumpedDerivatives(t, vArr, iArr, dVdt, dIdt) {
+            const invDx = 1.0 / dx;
+            const v0 = getSourceVoltage(t);
+
+            // dI_i/dt = (V_i - V_{i+1}) / (L' * dx)
+            for (let i = 0; i < N - 1; i++) {
+                const vLeft = i === 0 ? v0 : vArr[i];
+                const vRight = (i === N - 2 && boundaryMode === 'closed') ? 0.0 : vArr[i + 1];
+                dIdt[i] = (vLeft - vRight) * invDx;
+            }
+
+            // dV_i/dt = (I_{i-1} - I_i) / (C' * dx)
+            dVdt[0] = 0.0;
+            for (let i = 1; i < N - 1; i++) {
+                dVdt[i] = (iArr[i - 1] - iArr[i]) * invDx;
+            }
+            if (boundaryMode === 'open') {
+                // Half-cell shunt capacitor at open end (or full cell with I_end = 0)
+                dVdt[N - 1] = 2.0 * (iArr[N - 2] - 0.0) * invDx;
+            } else {
+                dVdt[N - 1] = 0.0;
+            }
+        }
+
+        /**
+         * Advance the finite lumped-element LC ladder by dt using 4th-order Runge-Kutta (RK4)
+         * Using RK4 with small dt ensures zero numerical time-step error, isolating pure physical LC ringing.
+         */
+        function stepLumpedRK4(t, h) {
+            const vTmp = new Float64Array(N);
+            const iTmp = new Float64Array(N - 1);
+            const k1V = new Float64Array(N), k1I = new Float64Array(N - 1);
+            const k2V = new Float64Array(N), k2I = new Float64Array(N - 1);
+            const k3V = new Float64Array(N), k3I = new Float64Array(N - 1);
+            const k4V = new Float64Array(N), k4I = new Float64Array(N - 1);
+
+            computeLumpedDerivatives(t, V, I, k1V, k1I);
+
+            for (let i = 0; i < N; i++) vTmp[i] = V[i] + 0.5 * h * k1V[i];
+            for (let i = 0; i < N - 1; i++) iTmp[i] = I[i] + 0.5 * h * k1I[i];
+            computeLumpedDerivatives(t + 0.5 * h, vTmp, iTmp, k2V, k2I);
+
+            for (let i = 0; i < N; i++) vTmp[i] = V[i] + 0.5 * h * k2V[i];
+            for (let i = 0; i < N - 1; i++) iTmp[i] = I[i] + 0.5 * h * k2I[i];
+            computeLumpedDerivatives(t + 0.5 * h, vTmp, iTmp, k3V, k3I);
+
+            for (let i = 0; i < N; i++) vTmp[i] = V[i] + h * k3V[i];
+            for (let i = 0; i < N - 1; i++) iTmp[i] = I[i] + h * k3I[i];
+            computeLumpedDerivatives(t + h, vTmp, iTmp, k4V, k4I);
+
+            for (let i = 1; i < N; i++) {
+                V[i] += (h / 6.0) * (k1V[i] + 2 * k2V[i] + 2 * k3V[i] + k4V[i]);
+            }
+            for (let i = 0; i < N - 1; i++) {
+                I[i] += (h / 6.0) * (k1I[i] + 2 * k2I[i] + 2 * k3I[i] + k4I[i]);
+            }
+            V[0] = getSourceVoltage(t + h);
+            if (boundaryMode === 'closed') V[N - 1] = 0.0;
+        }
+
+        /**
+         * Re-simulate cleanly from t = 0 up to targetTime so scrubbing & model toggles are exact
+         */
+        function simulateToTime(targetTime) {
+            N = physicsModel === 'continuum' ? N_CONT : N_LUMP;
+            dx = 1.0 / (N - 1);
+            if (V.length !== N) {
+                V = new Float64Array(N);
+                I = new Float64Array(N - 1);
+            } else {
+                V.fill(0);
+                I.fill(0);
+            }
+            simTime = targetTime;
+
+            if (targetTime <= 0) {
+                return;
+            }
+
+            if (physicsModel === 'continuum') {
+                dt = dx;
+                const totalSteps = Math.round(targetTime / dt);
+                for (let s = 0; s < totalSteps; s++) {
+                    stepContinuumFDTD((s + 1) * dt);
+                }
+            } else {
+                // Fine RK4 time step (Courant = 0.25) so time integration is exact
+                dt = 0.25 * dx;
+                const totalSteps = Math.round(targetTime / dt);
+                for (let s = 0; s < totalSteps; s++) {
+                    stepLumpedRK4(s * dt, dt);
+                }
+            }
+        }
+
+        /**
+         * Resize a canvas cleanly for high-DPI displays and return logical CSS dimensions
+         */
+        function fitCanvasToContainer(canvas) {
+            const rect = canvas.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const targetW = Math.round(rect.width * dpr);
+            const targetH = Math.round(rect.height * dpr);
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+                canvas.width = targetW;
+                canvas.height = targetH;
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            return { ctx, w: rect.width, h: rect.height };
+        }
+
+        /**
+         * Draw Panel 1: Lumped-Element LC Circuit Schematic (Pages 2-3)
+         */
+        function drawSchematic() {
+            const { ctx, w, h } = fitCanvasToContainer(schematicCanvas);
+            if (w < 180 || h < 60) return;
+
+            ctx.clearRect(0, 0, w, h);
+
+            const leftMargin = Math.max(70, w * 0.11);
+            const rightMargin = w - Math.max(50, w * 0.08);
+            const topY = h * 0.28;
+            const botY = h * 0.78;
+            const midY = (topY + botY) * 0.5;
+            const switchClosed = simTime >= 0;
+
+            // --- Draw Battery & Switch on Left (x = 0) ---
+            const batX = leftMargin * 0.42;
+            const switchStartX = batX + 12;
+            const switchEndX = leftMargin - 8;
+
+            // Bottom return wire from battery to line start
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(batX, midY + 12);
+            ctx.lineTo(batX, botY);
+            ctx.lineTo(rightMargin, botY);
+            ctx.stroke();
+
+            // Top wire from battery to switch pivot
+            ctx.beginPath();
+            ctx.moveTo(batX, topY);
+            ctx.lineTo(batX, midY - 12);
+            ctx.moveTo(batX, topY);
+            ctx.lineTo(switchStartX, topY);
+            ctx.stroke();
+
+            // Battery plates (+ long plate on top, - thick short plate on bottom)
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(batX - 13, midY - 12);
+            ctx.lineTo(batX + 13, midY - 12);
+            ctx.stroke();
+
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(batX - 7, midY - 4);
+            ctx.lineTo(batX + 7, midY - 4);
+            ctx.stroke();
+
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(batX - 13, midY + 4);
+            ctx.lineTo(batX + 13, midY + 4);
+            ctx.stroke();
+
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(batX - 7, midY + 12);
+            ctx.lineTo(batX + 7, midY + 12);
+            ctx.stroke();
+
+            // Battery label E
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 13px Inter, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText('+\u2130', batX - 16, midY - 4);
+            ctx.fillText('\u2212', batX - 16, midY + 14);
+
+            // Switch blade (open if t < 0, closed if t >= 0)
+            ctx.strokeStyle = switchClosed ? '#059669' : '#dc2626';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(switchStartX, topY);
+            if (switchClosed) {
+                ctx.lineTo(switchEndX, topY);
+            } else {
+                ctx.lineTo(switchEndX - 3, topY - 18);
+            }
+            ctx.stroke();
+
+            // Switch terminals
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(switchStartX, topY, 3, 0, Math.PI * 2);
+            ctx.arc(switchEndX, topY, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = switchClosed ? '#059669' : '#dc2626';
+            ctx.font = '600 10px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(switchClosed ? 'CLOSED' : 'OPEN', (switchStartX + switchEndX) * 0.5, topY - 22);
+
+            // Connect switch terminal to transmission line start
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(switchEndX, topY);
+            ctx.lineTo(leftMargin, topY);
+            ctx.stroke();
+
+            // --- Draw Lumped LC Ladder Sections ---
+            const numCells = Math.max(8, Math.min(16, Math.floor((rightMargin - leftMargin) / 48)));
+            const cellW = (rightMargin - leftMargin) / numCells;
+
+            for (let k = 0; k < numCells; k++) {
+                const x0 = leftMargin + k * cellW;
+                const x1 = x0 + cellW;
+                const sampleIdx = Math.min(N - 1, Math.floor(((k + 0.5) / numCells) * (N - 1)));
+                const edgeIdx = Math.min(N - 2, Math.floor((k / numCells) * (N - 1)));
+
+                const vVal = V[sampleIdx]; // 0 to 2
+                const iVal = I[edgeIdx];   // 0 to 2
+
+                // 1. Inductor coil (Delta L) along top wire
+                const coilStart = x0 + cellW * 0.14;
+                const coilEnd = x0 + cellW * 0.72;
+                const loops = 3;
+                const loopW = (coilEnd - coilStart) / loops;
+                const loopR = Math.max(1, loopW * 0.5);
+
+                ctx.strokeStyle = iVal > 0.08 ? '#059669' : '#475569';
+                ctx.lineWidth = iVal > 0.08 ? 2.5 : 1.8;
+                ctx.beginPath();
+                ctx.moveTo(x0, topY);
+                ctx.lineTo(coilStart, topY);
+                for (let l = 0; l < loops; l++) {
+                    const cx = coilStart + (l + 0.5) * loopW;
+                    ctx.arc(cx, topY, loopR, Math.PI, 0, false);
+                }
+                ctx.lineTo(x1, topY);
+                ctx.stroke();
+
+                // Current flow arrow above inductor if current is nonzero
+                if (iVal > 0.12) {
+                    const arrowY = topY - 14;
+                    const arrowLen = Math.min(18, 9 + iVal * 5);
+                    const midCoil = (coilStart + coilEnd) * 0.5;
+                    ctx.strokeStyle = '#059669';
+                    ctx.fillStyle = '#059669';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(midCoil - arrowLen * 0.5, arrowY);
+                    ctx.lineTo(midCoil + arrowLen * 0.5, arrowY);
+                    ctx.stroke();
+
+                    ctx.beginPath();
+                    ctx.moveTo(midCoil + arrowLen * 0.5 + 4, arrowY);
+                    ctx.lineTo(midCoil + arrowLen * 0.5 - 2, arrowY - 3.5);
+                    ctx.lineTo(midCoil + arrowLen * 0.5 - 2, arrowY + 3.5);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // 2. Shunt Capacitor (Delta C) at right side of cell
+                const capX = x1;
+                const capGap = 7;
+                const plateW = 8;
+
+                // Glow/fill between capacitor plates proportional to V_i
+                if (vVal > 0.05) {
+                    const alpha = Math.min(0.85, vVal * 0.45);
+                    ctx.fillStyle = `rgba(244, 63, 94, ${alpha})`;
+                    ctx.fillRect(capX - plateW, midY - capGap, plateW * 2, capGap * 2);
+                }
+
+                ctx.strokeStyle = vVal > 0.08 ? '#e11d48' : '#64748b';
+                ctx.lineWidth = vVal > 0.08 ? 2.2 : 1.6;
+                ctx.beginPath();
+                // Top lead
+                ctx.moveTo(capX, topY);
+                ctx.lineTo(capX, midY - capGap);
+                // Top plate
+                ctx.moveTo(capX - plateW, midY - capGap);
+                ctx.lineTo(capX + plateW, midY - capGap);
+                // Bottom plate
+                ctx.moveTo(capX - plateW, midY + capGap);
+                ctx.lineTo(capX + plateW, midY + capGap);
+                // Bottom lead
+                ctx.moveTo(capX, midY + capGap);
+                ctx.lineTo(capX, botY);
+                ctx.stroke();
+
+                // Label first cell with Delta L and Delta C
+                if (k === 0) {
+                    ctx.fillStyle = '#475569';
+                    ctx.font = '600 10px JetBrains Mono, monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('\u0394L', (coilStart + coilEnd) * 0.5, topY + 14);
+                    ctx.fillText('\u0394C', capX - 16, midY + 3);
+                }
+            }
+
+            // --- Draw Endpoint Termination at x = d ---
+            const endX = rightMargin;
+            if (boundaryMode === 'open') {
+                // Open terminals
+                ctx.fillStyle = '#ffffff';
+                ctx.strokeStyle = '#e11d48';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(endX + 4, topY, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(endX + 4, botY, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = '#be123c';
+                ctx.font = 'bold 11px Inter, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('OPEN', endX + 12, midY - 4);
+                ctx.font = '10px JetBrains Mono, monospace';
+                ctx.fillText('I=0', endX + 12, midY + 10);
+            } else {
+                // Closed short-circuit wire
+                const endI = I[N - 2];
+                ctx.strokeStyle = endI > 0.1 ? '#059669' : '#334155';
+                ctx.lineWidth = endI > 0.1 ? 3 : 2.2;
+                ctx.beginPath();
+                ctx.moveTo(endX, topY);
+                ctx.lineTo(endX + 10, topY);
+                ctx.lineTo(endX + 10, botY);
+                ctx.lineTo(endX, botY);
+                ctx.stroke();
+
+                ctx.fillStyle = '#047857';
+                ctx.font = 'bold 11px Inter, sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('SHORT', endX + 15, midY - 4);
+                ctx.font = '10px JetBrains Mono, monospace';
+                ctx.fillText('V=0', endX + 15, midY + 10);
+            }
+        }
+
+        /**
+         * Draw Panel 2: Page 5 Wavefront Plot (V in Red, I in Green, '+' Charges below X-axis)
+         */
+        function drawPlot() {
+            const { ctx, w, h } = fitCanvasToContainer(plotCanvas);
+            if (w < 180 || h < 80) return;
+
+            ctx.clearRect(0, 0, w, h);
+
+            const padLeft = 56;
+            const padRight = 28;
+            const padTop = 26;
+            const padBottom = 52; // Extra room at bottom for '+' charge signs & labels
+
+            const plotW = w - padLeft - padRight;
+            const plotH = h - padTop - padBottom;
+            const yMin = physicsModel === 'lumped' ? -0.35 : 0.0;
+            const yMax = physicsModel === 'lumped' ? 2.55 : 2.25; // Extra headroom for LC ringing overshoot
+
+            const mapX = (xNorm) => padLeft + xNorm * plotW;
+            const mapY = (val) => padTop + plotH * (1 - (val - yMin) / (yMax - yMin));
+
+            // --- 1. Reference Gridlines (0, 1.0, 2.0) ---
+            ctx.strokeStyle = '#f1f5f9';
+            ctx.lineWidth = 1;
+            [0.5, 1.0, 1.5, 2.0].forEach((val) => {
+                const y = mapY(val);
+                ctx.beginPath();
+                ctx.moveTo(padLeft, y);
+                ctx.lineTo(padLeft + plotW, y);
+                ctx.stroke();
+            });
+
+            // Dashed reference lines at 1.0 (Initial step amplitude) and 2.0 (Reflected doubling)
+            ctx.save();
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.2;
+            [1.0, 2.0].forEach((val) => {
+                const y = mapY(val);
+                ctx.beginPath();
+                ctx.moveTo(padLeft, y);
+                ctx.lineTo(padLeft + plotW, y);
+                ctx.stroke();
+            });
+            ctx.restore();
+
+            // Y-axis labels
+            ctx.fillStyle = '#64748b';
+            ctx.font = '600 11px JetBrains Mono, monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText('2.0', padLeft - 8, mapY(2.0) + 4);
+            ctx.fillText('1.0', padLeft - 8, mapY(1.0) + 4);
+            ctx.fillText('0', padLeft - 8, mapY(0) + 4);
+
+            // Primary X and Y axes
+            const zeroY = mapY(0);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(padLeft, padTop - 6);
+            ctx.lineTo(padLeft, zeroY);
+            ctx.lineTo(padLeft + plotW, zeroY);
+            ctx.stroke();
+
+            // --- 2. Plot Voltage V(x) in Red (matching Page 5) ---
+            ctx.strokeStyle = '#e11d48'; // Rose-600
+            ctx.lineWidth = 3;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            for (let i = 0; i < N; i++) {
+                const x = mapX(i / (N - 1));
+                const y = mapY(V[i]);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            // --- 3. Plot Current I(x) in Green (matching Page 5) ---
+            ctx.strokeStyle = '#059669'; // Emerald-600
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(mapX(0), mapY(I[0]));
+            for (let i = 0; i < N - 1; i++) {
+                const x = mapX((i + 0.5) / (N - 1));
+                const y = mapY(I[i]);
+                ctx.lineTo(x, y);
+            }
+            const iEnd = boundaryMode === 'open' ? 0.0 : I[N - 2];
+            ctx.lineTo(mapX(1.0), mapY(iEnd));
+            ctx.stroke();
+
+            // --- 4. Wavefront Direction Arrows (c -> and <- c) like Page 5 ---
+            if (simTime > 0.03 && simTime < 0.97) {
+                // Outgoing wavefront at x_front = simTime
+                const fx = mapX(simTime);
+                const fy = mapY(1.18);
+                drawWaveArrow(ctx, fx - 26, fy, fx + 10, fy, '#0f172a', 'c \u2192');
+            } else if (simTime >= 1.03 && simTime < 1.97) {
+                // Reflected wavefront returning left at x_ref = 2 - simTime
+                const rx = mapX(2.0 - simTime);
+                const ry = mapY(boundaryMode === 'open' ? 1.55 : 1.55);
+                drawWaveArrow(ctx, rx + 26, ry, rx - 10, ry, '#0f172a', '\u2190 c');
+            }
+
+            // --- 5. Top Wire Positive Charge Density ('+ + +') Below X-axis (Page 5) ---
+            const chargeY = zeroY + 18;
+            ctx.fillStyle = '#059669';
+            ctx.font = 'bold 14px JetBrains Mono, monospace';
+            ctx.textAlign = 'center';
+
+            // Integrate V(x) to place '+' symbols proportional to charge density (bunching up at 2E!)
+            let accumCharge = 0;
+            const chargeSpacing = 0.036;
+            for (let i = 0; i < N; i++) {
+                const vLocal = Math.max(0, V[i]);
+                accumCharge += vLocal * dx;
+                while (accumCharge >= chargeSpacing) {
+                    accumCharge -= chargeSpacing;
+                    const cx = mapX(i / (N - 1));
+                    ctx.fillText('+', cx, chargeY);
+                }
+            }
+
+            // Bottom X-axis labels
+            ctx.fillStyle = '#475569';
+            ctx.font = '600 11px Inter, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText('x = 0 (Battery)', padLeft, h - 10);
+
+            ctx.textAlign = 'center';
+            ctx.fillText('Position along top wire (x)', padLeft + plotW * 0.5, h - 10);
+
+            ctx.textAlign = 'right';
+            ctx.fillText(
+                boundaryMode === 'open' ? 'x = d (Open End)' : 'x = d (Closed End)',
+                padLeft + plotW,
+                h - 10
+            );
+        }
+
+        /**
+         * Helper to draw annotated speed-of-light propagation arrows
+         */
+        function drawWaveArrow(ctx, x1, y1, x2, y2, color, label) {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 2;
+
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+
+            const angle = Math.atan2(y2 - y1, x2 - x1);
+            const headLen = 6;
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.font = 'bold 12px JetBrains Mono, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, (x1 + x2) * 0.5, y1 - 8);
+            ctx.restore();
+        }
+
+        /**
+         * Update text readouts and dynamic physics explanation banner
+         */
+        function updateUI() {
+            timeDisplay.textContent = `t = ${simTime >= 0 ? '+' : ''}${simTime.toFixed(2)} T`;
+            timeScrubber.value = simTime;
+
+            if (simTime < 0) {
+                statusCaption.textContent = 't < 0: Switch is open. V = 0 and I = 0 everywhere; no charge on the wire.';
+                statusCaption.className = 'text-xs font-medium text-slate-600 mt-0.5';
+            } else if (simTime < 1.0) {
+                statusCaption.textContent =
+                    '0 < t < T (t\u2081): Step wave advances right at speed c. Current flows out of the battery even if open-ended!';
+                statusCaption.className = 'text-xs font-medium text-blue-700 mt-0.5';
+            } else if (boundaryMode === 'open') {
+                statusCaption.textContent =
+                    'T < t < 2T (t\u2082, Open Circuit): Reflected wave travels left at c; I \u2192 0, V doubles to 2\u2130, and (+) charge piles up!';
+                statusCaption.className = 'text-xs font-medium text-rose-700 mt-0.5';
+            } else {
+                statusCaption.textContent =
+                    'T < t < 2T (t\u2082, Closed Circuit): Reflected wave travels left at c; V \u2192 0, discharging the wire while current doubles to 2\u2130/Z\u2080!';
+                statusCaption.className = 'text-xs font-medium text-emerald-700 mt-0.5';
+            }
+        }
+
+        /**
+         * Render both canvases and sync UI labels
+         */
+        function renderAll() {
+            updateUI();
+            drawSchematic();
+            drawPlot();
+        }
+
+        /**
+         * Toggle Play / Pause state
+         */
+        function setPlaying(play) {
+            isPlaying = play;
+            lastFrameTimestamp = null;
+            if (isPlaying) {
+                if (simTime >= 1.85) {
+                    simulateToTime(-0.15);
+                }
+                txtPlay.textContent = 'Pause';
+                iconPlay.classList.add('hidden');
+                iconPause.classList.remove('hidden');
+                requestAnimationFrame(animationLoop);
+            } else {
+                txtPlay.textContent = 'Play';
+                iconPlay.classList.remove('hidden');
+                iconPause.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Main animation loop advancing at ~0.35 T per second for clear visual observation
+         */
+        function animationLoop(timestamp) {
+            if (!isPlaying) return;
+            if (lastFrameTimestamp !== null) {
+                const elapsedSec = Math.min(0.05, (timestamp - lastFrameTimestamp) / 1000);
+                const nextTime = Math.min(1.85, simTime + elapsedSec * 0.35);
+                simulateToTime(nextTime);
+                renderAll();
+
+                if (nextTime >= 1.85) {
+                    setPlaying(false);
+                    return;
+                }
+            }
+            lastFrameTimestamp = timestamp;
+            requestAnimationFrame(animationLoop);
+        }
+
+        // --- Event Listeners ---
+        btnPlay.addEventListener('click', () => setPlaying(!isPlaying));
+
+        btnStep.addEventListener('click', () => {
+            setPlaying(false);
+            const nextTime = Math.min(1.85, simTime + 0.05);
+            simulateToTime(nextTime);
+            renderAll();
+        });
+
+        btnReset.addEventListener('click', () => {
+            setPlaying(false);
+            simulateToTime(-0.15);
+            renderAll();
+        });
+
+        timeScrubber.addEventListener('input', (e) => {
+            setPlaying(false);
+            simulateToTime(parseFloat(e.target.value));
+            renderAll();
+        });
+
+        btnOpen.addEventListener('click', () => {
+            boundaryMode = 'open';
+            btnOpen.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm';
+            btnClosed.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+            simulateToTime(simTime);
+            renderAll();
+        });
+
+        btnClosed.addEventListener('click', () => {
+            boundaryMode = 'closed';
+            btnClosed.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm';
+            btnOpen.className = 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+            simulateToTime(simTime);
+            renderAll();
+        });
+
+        btnContinuum.addEventListener('click', () => {
+            physicsModel = 'continuum';
+            btnContinuum.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm';
+            btnLumped.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+            subtitleMode.innerHTML = 'Continuum Limit (<span class="mono text-slate-700">&Delta;x &rarr; 0</span>) &middot; Dispersionless Wave Equation <span class="mono text-slate-700">c = 1/&radic;(&Delta;C/&Delta;x &middot; &Delta;L/&Delta;x)</span>';
+            simulateToTime(simTime);
+            renderAll();
+        });
+
+        btnLumped.addEventListener('click', () => {
+            physicsModel = 'lumped';
+            btnLumped.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm';
+            btnContinuum.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+            subtitleMode.innerHTML = 'Discrete LC Ladder (<span class="mono text-slate-700">N = 45 cells</span>, RK4 ODE Solver) &middot; Physical Bragg Cutoff Ringing';
+            simulateToTime(simTime);
+            renderAll();
+        });
+
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                setPlaying(false);
+                const preset = btn.dataset.preset;
+                if (preset === 't0') simulateToTime(-0.15);
+                else if (preset === 't1') simulateToTime(0.65);
+                else if (preset === 't2') simulateToTime(1.55);
+                renderAll();
+            });
+        });
+
+        window.addEventListener('resize', renderAll);
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(() => renderAll());
+            observer.observe(schematicWrapper);
+            observer.observe(plotWrapper);
+        }
+
+        // Initial render on load
+        window.onload = function () {
+            simulateToTime(0.65); // Start at t1 > 0 snapshot so wavefronts are immediately visible
+            renderAll();
+        };
+    </script>
+</body>
+</html>
